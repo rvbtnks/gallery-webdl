@@ -414,71 +414,100 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // Task Management
+    // Build a single queue item's inner markup from task data
+    function buildItemHTML(task) {
+        let statusText = task.status.charAt(0).toUpperCase() + task.status.slice(1);
+        if (task.status === 'failed' && task.fail_reason) {
+            statusText = `Failed: ${task.fail_reason}`;
+        }
+
+        const statusClass = `status-${task.status}`;
+        const statusTextClass = `status-text-${task.status}`;
+
+        return `
+            <div class="status-indicator ${statusClass}"></div>
+            <div class="queue-content">
+                <div class="queue-url">${escapeHtml(task.url)}</div>
+                <div class="queue-status-text ${statusTextClass}">${statusText}</div>
+            </div>
+            <div class="task-actions">
+                <button class="action-btn bump-btn" title="Bump to Top" data-id="${task.id}">
+                    <svg viewBox="0 0 24 24" width="18" height="18"><path d="M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z" fill="currentColor"/></svg>
+                </button>
+                <button class="action-btn delete-btn" title="Delete Task" data-id="${task.id}">
+                    <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm5 13.59L15.59 17 12 13.41 8.41 17 7 15.59 10.59 12 7 8.41 8.41 7 12 10.59 15.59 7 17 8.41 13.41 12 17 15.59z" fill="currentColor"/></svg>
+                </button>
+                <button class="action-btn copy-btn" title="Copy URL" data-url="${escapeHtml(task.url)}">
+                    <svg viewBox="0 0 24 24" width="18" height="18"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z" fill="currentColor"/></svg>
+                </button>
+            </div>
+        `;
+    }
+
+    // Event delegation: one set of listeners on the list instead of per-row,
+    // so rows can be reused/updated in place without re-binding handlers.
+    queueList.addEventListener('click', (e) => {
+        const btn = e.target.closest('.action-btn');
+        if (btn) {
+            if (btn.classList.contains('bump-btn')) {
+                bumpTask(btn.dataset.id);
+            } else if (btn.classList.contains('delete-btn')) {
+                deleteTask(btn.dataset.id);
+            } else if (btn.classList.contains('copy-btn')) {
+                copyUrl(btn.dataset.url);
+            }
+            return;
+        }
+
+        const li = e.target.closest('.queue-item');
+        if (li && (li.dataset.status === 'failed' || li.dataset.status === 'completed')) {
+            restartTask(li.dataset.id);
+        }
+    });
+
     function loadTasks() {
         fetch('/api/tasks')
         .then(res => res.json())
         .then(tasks => {
-            queueList.innerHTML = '';
-            tasks.forEach(task => {
-                const li = document.createElement('li');
-                li.className = 'queue-item';
-                li.dataset.status = task.status;
-                li.dataset.id = task.id;
-                
-                let statusText = task.status.charAt(0).toUpperCase() + task.status.slice(1);
-                if (task.status === 'failed' && task.fail_reason) {
-                    statusText = `Failed: ${task.fail_reason}`;
-                }
-                
-                const statusClass = `status-${task.status}`;
-                const statusTextClass = `status-text-${task.status}`;
-                
-                li.innerHTML = `
-                    <div class="status-indicator ${statusClass}"></div>
-                    <div class="queue-content">
-                        <div class="queue-url">${escapeHtml(task.url)}</div>
-                        <div class="queue-status-text ${statusTextClass}">${statusText}</div>
-                    </div>
-                    <div class="task-actions">
-                        <button class="action-btn bump-btn" title="Bump to Top" data-id="${task.id}">
-                            <svg viewBox="0 0 24 24" width="18" height="18"><path d="M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z" fill="currentColor"/></svg>
-                        </button>
-                        <button class="action-btn delete-btn" title="Delete Task" data-id="${task.id}">
-                            <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm5 13.59L15.59 17 12 13.41 8.41 17 7 15.59 10.59 12 7 8.41 8.41 7 12 10.59 15.59 7 17 8.41 13.41 12 17 15.59z" fill="currentColor"/></svg>
-                        </button>
-                        <button class="action-btn copy-btn" title="Copy URL" data-url="${task.url}">
-                            <svg viewBox="0 0 24 24" width="18" height="18"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z" fill="currentColor"/></svg>
-                        </button>
-                    </div>
-                `;
-                
-                // Row click to restart failed/completed tasks
-                li.addEventListener('click', (e) => {
-                    if (e.target.closest('.action-btn')) return;
-                    
-                    if (task.status === 'failed' || task.status === 'completed') {
-                        restartTask(task.id);
-                    }
-                });
-                
-                // Button listeners
-                li.querySelector('.bump-btn').addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    bumpTask(task.id);
-                });
-                
-                li.querySelector('.delete-btn').addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    deleteTask(task.id);
-                });
-                
-                li.querySelector('.copy-btn').addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    copyUrl(task.url);
-                });
-                
-                queueList.appendChild(li);
+            // Preserve scroll position across refreshes. Nuking the whole list
+            // (innerHTML = '') collapses document height for a frame, and the
+            // browser clamps/resets the scroll position — which showed up as
+            // random jumps to the top when clicking a row (restart -> full
+            // rebuild) or during the periodic status refresh.
+            const scrollY = window.scrollY;
+
+            // Update existing rows in place; only create/remove what changed.
+            const existing = new Map();
+            Array.from(queueList.children).forEach(el => {
+                if (el.dataset && el.dataset.id) existing.set(el.dataset.id, el);
             });
+
+            const frag = document.createDocumentFragment();
+            tasks.forEach(task => {
+                let li = existing.get(task.id);
+                if (li) {
+                    existing.delete(task.id);
+                } else {
+                    li = document.createElement('li');
+                    li.className = 'queue-item';
+                    li.dataset.id = task.id;
+                }
+
+                const html = buildItemHTML(task);
+                if (li.innerHTML !== html) li.innerHTML = html;
+                if (li.dataset.status !== task.status) li.dataset.status = task.status;
+
+                frag.appendChild(li);
+            });
+            queueList.appendChild(frag); // moves existing nodes into new order
+
+            // Remove rows whose tasks are gone
+            existing.forEach(el => el.remove());
+
+            // Restore scroll if the browser moved it out from under us
+            if (window.scrollY !== scrollY) {
+                window.scrollTo(0, scrollY);
+            }
         });
     }
     
